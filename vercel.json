@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "buildCommand": "prisma generate && next build",
+  "installCommand": "npm install",
+  "regions": ["icn1"],
+  "crons": [
+    {
+      "path": "/api/cron/billing",
+      "schedule": "0 0 * * *"
+    }
+  ]
+}

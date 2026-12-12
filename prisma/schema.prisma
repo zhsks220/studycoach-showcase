@@ -1,0 +1,345 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// Academy (학원)
+model Academy {
+  id              String   @id @default(cuid())
+  name            String
+  address         String?
+  phone           String?
+
+  // 구독 정보
+  plan            String   @default("BASIC") // BASIC, PRO
+  maxStudents     Int      @default(20) // 최대 학생 수
+  extraStudents   Int      @default(0) // 추가 학생 수
+
+  // 사용량 추적
+  aiGradingCount  Int      @default(0) // 이번 달 AI 채점 횟수
+  problemGenCount Int      @default(0) // 이번 달 문제 생성 횟수
+  usageResetDate  DateTime @default(now()) // 사용량 리셋 날짜
+
+  users           User[]
+  students        Student[]
+  problems        Problem[]
+  problemSets     ProblemSet[]
+  subscription    Subscription?
+  payments        Payment[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// Subscription (구독 정보)
+model Subscription {
+  id              String   @id @default(cuid())
+
+  academyId       String   @unique
+  academy         Academy  @relation(fields: [academyId], references: [id], onDelete: Cascade)
+
+  plan            String   @default("BASIC") // BASIC, PRO
+  status          String   @default("ACTIVE") // ACTIVE, CANCELLED, PAST_DUE, TRIAL
+
+  // 토스페이먼츠 빌링
+  billingKey      String?  // 빌링키 (자동결제용)
+  customerKey     String?  // 고객 키
+
+  // 금액 정보
+  basePrice       Int      @default(19900) // 기본 요금
+  extraPrice      Int      @default(0) // 추가 요금 (추가 학생)
+  totalPrice      Int      @default(19900) // 총 결제 금액
+
+  // 결제 주기
+  currentPeriodStart DateTime @default(now())
+  currentPeriodEnd   DateTime?
+  nextBillingDate    DateTime?
+
+  // 체험 기간
+  trialEndsAt     DateTime?  // 7일 체험 종료일
+
+  // 취소 정보
+  cancelledAt       DateTime?
+  canceledAt        DateTime?  // alias for cancelledAt (영미식 차이)
+  cancelReason      String?
+  cancelAtPeriodEnd Boolean   @default(false) // 기간 종료 후 해지 예약
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// Payment (결제 내역)
+model Payment {
+  id              String   @id @default(cuid())
+
+  academyId       String
+  academy         Academy  @relation(fields: [academyId], references: [id], onDelete: Cascade)
+
+  // 토스페이먼츠 정보
+  paymentKey      String?  @unique // 토스 결제키
+  orderId         String   @unique // 주문 ID
+
+  amount          Int      // 결제 금액
+  status          String   @default("PENDING") // PENDING, DONE, CANCELLED, FAILED
+  method          String?  // 결제 수단 (카드, 계좌이체 등)
+
+  // 카드 정보
+  cardCompany     String?
+  cardNumber      String?  // 마스킹된 카드번호
+
+  // 결제 상세
+  description     String?  // 결제 설명
+  receiptUrl      String?  // 영수증 URL
+
+  paidAt          DateTime?
+  failedAt        DateTime?
+  failReason      String?
+  canceledAt      DateTime?  // 환불/취소 일시
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([academyId])
+}
+
+// User (사용자: 원장, 강사, 학부모, 학생)
+model User {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  name            String
+  role            String   @default("TEACHER") // ADMIN, TEACHER, PARENT, STUDENT
+  password        String
+
+  academyId       String
+  academy         Academy  @relation(fields: [academyId], references: [id])
+
+  children        Student[] @relation("ParentToStudent")
+  studentProfile  Student?  @relation("StudentUser")
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// Student (학생)
+model Student {
+  id              String   @id @default(cuid())
+  name            String
+  grade           String
+  birthDate       DateTime?
+  phone           String?
+
+  // 레벨 정보 (1~5, null이면 레벨 테스트 미완료)
+  mathLevel       Int?     // 수학 레벨
+  englishLevel    Int?     // 영어 레벨
+  weakTopics      String?  // JSON: 취약 주제 목록 {"math": ["일차방정식", "인수분해"], "english": ["현재완료"]}
+  levelTestDate   DateTime? // 레벨 테스트 완료 날짜
+  levelTestCompleted Boolean @default(false) // 레벨 테스트 완료 여부
+
+  academyId       String
+  academy         Academy  @relation(fields: [academyId], references: [id])
+
+  parents         User[]   @relation("ParentToStudent")
+  userId          String?  @unique
+  user            User?    @relation("StudentUser", fields: [userId], references: [id])
+
+  goals           Goal[]
+  grades          Grade[]
+  attendances     Attendance[]
+  submissions     Submission[]
+
+  notes           String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// Goal (목표)
+model Goal {
+  id              String     @id @default(cuid())
+  title           String
+  description     String?
+  targetValue     Float
+  currentValue    Float      @default(0)
+  unit            String     @default("점")
+  deadline        DateTime?
+  status          String     @default("IN_PROGRESS") // IN_PROGRESS, ACHIEVED, FAILED, CANCELLED
+
+  studentId       String
+  student         Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// Grade (성적)
+model Grade {
+  id              String   @id @default(cuid())
+  examName        String
+  examDate        DateTime
+  examType        String   @default("정기고사")
+
+  subject         String
+  score           Float
+  maxScore        Float    @default(100)
+
+  studentId       String
+  student         Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  memo            String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// Attendance (출석)
+model Attendance {
+  id              String   @id @default(cuid())
+  date            DateTime
+  status          String   // PRESENT, ABSENT, LATE, EXCUSED
+
+  studentId       String
+  student         Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  memo            String?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([studentId, date])
+}
+
+// ==================== AI 채점 & 문제 생성 ====================
+
+// Problem (문제 뱅크)
+model Problem {
+  id              String   @id @default(cuid())
+
+  subject         String   // MATH, ENGLISH
+  grade           String   // 중1, 중2, 중3, 고1, 고2, 고3
+  level           Int      @default(2) // 1~5 난이도
+  type            String   // MULTIPLE_CHOICE, SHORT_ANSWER, ESSAY
+
+  question        String   // 문제 내용
+  options         String?  // JSON: 객관식 보기 {"1": "...", "2": "..."}
+  answer          String   // 정답
+  explanation     String?  // 해설
+
+  topic           String?  // 세부 주제 (예: 일차방정식, 현재완료)
+  tags            String?  // JSON: ["이항", "분배법칙"]
+
+  sourceType      String   @default("AI_GENERATED") // AI_GENERATED, MANUAL, IMPORTED
+  sourceText      String?  // 원본 지문 (문제 생성 시 사용된)
+
+  academyId       String
+  academy         Academy  @relation(fields: [academyId], references: [id])
+
+  submissions     Submission[]
+  problemSetItems ProblemSetItem[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([subject, grade, level])
+  @@index([academyId])
+}
+
+// ProblemSet (문제 세트/시험지)
+model ProblemSet {
+  id              String   @id @default(cuid())
+
+  title           String
+  description     String?
+  subject         String   // MATH, ENGLISH
+  grade           String
+
+  academyId       String
+  academy         Academy  @relation(fields: [academyId], references: [id])
+
+  items           ProblemSetItem[]
+  submissions     Submission[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+// ProblemSetItem (문제 세트 - 문제 연결)
+model ProblemSetItem {
+  id              String   @id @default(cuid())
+
+  order           Int      // 문제 순서
+  points          Float    @default(10) // 배점
+
+  problemSetId    String
+  problemSet      ProblemSet @relation(fields: [problemSetId], references: [id], onDelete: Cascade)
+
+  problemId       String
+  problem         Problem  @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@unique([problemSetId, problemId])
+  @@index([problemSetId])
+}
+
+// Submission (학생 제출)
+model Submission {
+  id              String   @id @default(cuid())
+
+  studentId       String
+  student         Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  problemId       String?
+  problem         Problem? @relation(fields: [problemId], references: [id])
+
+  problemSetId    String?
+  problemSet      ProblemSet? @relation(fields: [problemSetId], references: [id])
+
+  imageUrl        String?  // 업로드된 답안 이미지
+  answerText      String?  // 텍스트로 입력한 답안
+
+  aiGrading       AIGrading?
+
+  status          String   @default("PENDING") // PENDING, GRADED, NEEDS_REVIEW
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([studentId])
+  @@index([problemId])
+}
+
+// AIGrading (AI 채점 결과)
+model AIGrading {
+  id              String   @id @default(cuid())
+
+  submissionId    String   @unique
+  submission      Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  extractedAnswer String?  // AI가 추출한 답안
+  isCorrect       Boolean?
+  score           Float?   // 부분 점수 (0~100)
+
+  confidence      Float    @default(0) // AI 신뢰도 (0~1)
+  needsReview     Boolean  @default(false) // 교사 검수 필요 여부
+
+  feedback        String?  // AI 피드백/해설
+  errorAnalysis   String?  // 오류 분석 JSON
+
+  gradedAt        DateTime @default(now())
+  reviewedAt      DateTime?
+  reviewedBy      String?  // 검수한 교사 ID
+
+  // AI 모델 정보
+  modelUsed       String   @default("gemini-2.5-flash")
+  promptVersion   String   @default("v1")
+  tokensUsed      Int?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
